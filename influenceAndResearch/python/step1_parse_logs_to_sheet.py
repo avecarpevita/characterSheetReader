@@ -30,7 +30,7 @@ SCOPES = [
 ]
 
 #this is the folder for raw scans
-FOLDER_ID = '12yL5SaK2ZtGyC6uuc-p-HGvYOMeDO_QP'
+FOLDER_ID = '1YTVeB73fhGij3Tpbozot7Cyd7P0IWhF9'
 
 def get_google_services():
     """Authenticates and returns Drive and Sheets services."""

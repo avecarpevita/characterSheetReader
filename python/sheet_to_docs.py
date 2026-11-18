@@ -1,84 +1,113 @@
-import os.path
+import os
+from pathlib import Path
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
-# If modifying these scopes, delete the file token.json.
+# ---------------------------------------------------------------------------
+# Paths — always resolved relative to this script's location
+# ---------------------------------------------------------------------------
+SCRIPT_DIR    = Path(__file__).parent
+ROOT_DIR      = SCRIPT_DIR.parent
+
+CREDS_PATH    = ROOT_DIR / 'credentials.json'
+TOKEN_PATH    = ROOT_DIR / 'token_rw.json'
+SHEET_ID_FILE = SCRIPT_DIR / 'transcribed_sheet_id.txt'
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
 SCOPES = [
     'https://www.googleapis.com/auth/spreadsheets.readonly',
     'https://www.googleapis.com/auth/documents',
     'https://www.googleapis.com/auth/drive'
 ]
 
-# User Provided Constants
-SPREADSHEET_ID = '19VZwF2njHWbxIYWbOCLYxl2Ce1gGERW1snRIsjHhZpI'
-DESTINATION_FOLDER_ID = '1HzcPlJe6ymNqzL5ldMO4XU7PEepjYTwk'
+DEST_FOLDER_ID = '1zYS5g6dnmd_ZRN0rOWjfyS34wdUuNF8b'
 
+
+# ---------------------------------------------------------------------------
+# Google Auth
+# ---------------------------------------------------------------------------
 def get_services():
-    """Authenticates and returns the Sheets, Docs, and Drive services using User Credentials."""
+    """Authenticates and returns (sheets_service, docs_service, drive_service)."""
     creds = None
-    # The file token.json stores the user's access and refresh tokens, and is
-    # created automatically when the authorization flow completes for the first time.
-    if os.path.exists('token.json'):
-        creds = Credentials.from_authorized_user_file('token.json', SCOPES)
-        
-    # If there are no (valid) credentials available, let the user log in.
+    if TOKEN_PATH.exists():
+        creds = Credentials.from_authorized_user_file(str(TOKEN_PATH), SCOPES)
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())
         else:
-            if not os.path.exists('credentials.json'):
-                raise FileNotFoundError("Missing credentials.json. Please download the OAuth 2.0 Client ID JSON and rename it to credentials.json.")
-            flow = InstalledAppFlow.from_client_secrets_file('credentials.json', SCOPES)
+            if not CREDS_PATH.exists():
+                raise FileNotFoundError(
+                    f"Missing credentials.json — expected at: {CREDS_PATH}"
+                )
+            flow = InstalledAppFlow.from_client_secrets_file(str(CREDS_PATH), SCOPES)
             creds = flow.run_local_server(port=0)
-            
-        # Save the credentials for the next run
-        with open('token.json', 'w') as token:
+        with open(TOKEN_PATH, 'w') as token:
             token.write(creds.to_json())
 
-    try:
-        sheets_service = build('sheets', 'v4', credentials=creds)
-        docs_service = build('docs', 'v1', credentials=creds)
-        drive_service = build('drive', 'v3', credentials=creds)
-        return sheets_service, docs_service, drive_service
-    except HttpError as err:
-        print(err)
-        return None, None, None
+    sheets_service = build('sheets', 'v4', credentials=creds)
+    docs_service   = build('docs',   'v1', credentials=creds)
+    drive_service  = build('drive',  'v3', credentials=creds)
+    return sheets_service, docs_service, drive_service
 
-def get_sheet_data(sheets_service, spreadsheet_id):
-    """Retrieves all data from the first tab of the spreadsheet."""
-    # First get the spreadsheet to find the name of the first sheet
-    sheet_metadata = sheets_service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
-    sheets = sheet_metadata.get('sheets', '')
-    first_sheet_name = sheets[0].get("properties", {}).get("title", "Sheet1")
-    
-    # Read the data from the first sheet
+
+# ---------------------------------------------------------------------------
+# Sheet reading
+# ---------------------------------------------------------------------------
+def get_sheet_id() -> str:
+    """
+    Reads the Google Sheet ID written by transcribe_forms.py.
+    Raises a clear error if it hasn't been run yet.
+    """
+    if not SHEET_ID_FILE.exists():
+        raise FileNotFoundError(
+            f"Sheet ID file not found at:\n  {SHEET_ID_FILE}\n\n"
+            "Please run transcribe_forms.py first so it can create the "
+            "spreadsheet and record its ID."
+        )
+    return SHEET_ID_FILE.read_text().strip()
+
+
+def get_sheet_data(sheets_service, spreadsheet_id: str) -> list:
+    """Returns all rows (including header) from the first tab."""
+    meta = sheets_service.spreadsheets().get(
+        spreadsheetId=spreadsheet_id
+    ).execute()
+    first_tab = meta['sheets'][0]['properties']['title']
     result = sheets_service.spreadsheets().values().get(
-        spreadsheetId=spreadsheet_id, range=first_sheet_name).execute()
-    values = result.get('values', [])
-    return values
+        spreadsheetId=spreadsheet_id, range=first_tab
+    ).execute()
+    return result.get('values', [])
 
-def create_doc_and_move(docs_service, drive_service, title, folder_id):
-    """Creates a Google Doc directly in the specified folder using the Drive API."""
-    file_metadata = {
+
+# ---------------------------------------------------------------------------
+# Doc creation
+# ---------------------------------------------------------------------------
+def create_doc(docs_service, drive_service, title: str, folder_id: str) -> str:
+    """Creates a Google Doc directly in the given Drive folder. Returns doc ID."""
+    metadata = {
         'name': title,
         'mimeType': 'application/vnd.google-apps.document',
         'parents': [folder_id]
     }
-    
-    file = drive_service.files().create(
-        body=file_metadata,
-        fields='id'
-    ).execute()
-    
+    file = drive_service.files().create(body=metadata, fields='id').execute()
     return file.get('id')
 
-def insert_table_into_doc(docs_service, document_id, doc_title, headers, row):
-    """Inserts a 2-column table into the Google Doc and populates it with headers and row data."""
-    # 1. Insert Title and Table Structure
+
+def populate_doc(docs_service, document_id: str, doc_title: str,
+                 headers: list, row: list):
+    """
+    Inserts a bold title followed by a 2-column table (Field | Value)
+    into the Google Doc.
+    """
     title_text = f"{doc_title}\n"
+    num_rows = len(headers)
+
+    # Step 1 — insert title text + blank table structure
     requests_1 = [
         {
             'insertText': {
@@ -88,42 +117,36 @@ def insert_table_into_doc(docs_service, document_id, doc_title, headers, row):
         },
         {
             'insertTable': {
-                'rows': len(headers),
+                'rows': num_rows,
                 'columns': 2,
-                # The table is inserted right after the title_text
                 'location': {'index': 1 + len(title_text)}
             }
         }
     ]
-    docs_service.documents().batchUpdate(documentId=document_id, body={'requests': requests_1}).execute()
-    
-    # 2. Get the newly updated document structure to find the table cell indices
+    docs_service.documents().batchUpdate(
+        documentId=document_id, body={'requests': requests_1}
+    ).execute()
+
+    # Step 2 — read back the doc to get exact cell indices
     doc = docs_service.documents().get(documentId=document_id).execute()
-    content = doc.get('body').get('content')
-    
     table_element = None
-    for element in content:
+    for element in doc.get('body', {}).get('content', []):
         if 'table' in element:
             table_element = element['table']
             break
-            
+
     if not table_element:
-        print("Failed to find table in document.")
+        print(f"  Warning: table not found in '{doc_title}', skipping cell fill.")
         return
-        
-    # 3. Build insertText requests for each cell
+
+    # Step 3 — fill cells (iterate in reverse to keep indices stable)
     requests_2 = []
-    
-    # We iterate backwards through the rows and cells so that inserting text doesn't 
-    # shift the indices of the cells we haven't written to yet!
-    for r_idx in range(len(headers) - 1, -1, -1):
+    for r_idx in range(num_rows - 1, -1, -1):
         header_name = str(headers[r_idx]) if r_idx < len(headers) else ""
-        cell_value = str(row[r_idx]) if r_idx < len(row) else ""
-        
-        # Get cell start indices
-        table_row = table_element['tableRows'][r_idx]
-        
-        # Column 1 (Value)
+        cell_value  = str(row[r_idx])    if r_idx < len(row)     else ""
+        table_row   = table_element['tableRows'][r_idx]
+
+        # Value cell (column 1)
         col1_cell = table_row['tableCells'][1]
         if cell_value:
             requests_2.append({
@@ -132,8 +155,8 @@ def insert_table_into_doc(docs_service, document_id, doc_title, headers, row):
                     'text': cell_value
                 }
             })
-        
-        # Column 0 (Header)
+
+        # Header cell (column 0, bold)
         col0_cell = table_row['tableCells'][0]
         if header_name:
             requests_2.append({
@@ -146,72 +169,80 @@ def insert_table_into_doc(docs_service, document_id, doc_title, headers, row):
                 'updateTextStyle': {
                     'range': {
                         'startIndex': col0_cell['startIndex'] + 1,
-                        'endIndex': col0_cell['startIndex'] + 1 + len(header_name)
+                        'endIndex':   col0_cell['startIndex'] + 1 + len(header_name)
                     },
                     'textStyle': {'bold': True},
                     'fields': 'bold'
                 }
             })
-            
+
     if requests_2:
-        docs_service.documents().batchUpdate(documentId=document_id, body={'requests': requests_2}).execute()
+        docs_service.documents().batchUpdate(
+            documentId=document_id, body={'requests': requests_2}
+        ).execute()
 
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
 def main():
-    try:
-        sheets_service, docs_service, drive_service = get_services()
-        
-        print(f"Reading data from Spreadsheet ID: {SPREADSHEET_ID}...")
-        values = get_sheet_data(sheets_service, SPREADSHEET_ID)
-        
-        if not values:
-            print('No data found in the spreadsheet.')
-            return
-            
-        headers = values[0]
-        rows = values[1:]
-        
-        # Find the column indices for 'action' and 'characterName'
+    print("Authenticating with Google...")
+    sheets_service, docs_service, drive_service = get_services()
+
+    sheet_id = get_sheet_id()
+    print(f"\nReading data from Google Sheet: {sheet_id} ...")
+    values = get_sheet_data(sheets_service, sheet_id)
+
+    if not values:
+        print("No data found in the spreadsheet.")
+        return
+
+    headers = values[0]
+    rows    = values[1:]
+    print(f"Found {len(rows)} row(s) to process.\n")
+
+    # Locate columns used for naming the docs
+    lower_headers   = [str(h).lower().strip() for h in headers]
+    source_file_idx = next((i for i, h in enumerate(lower_headers) if 'source file' in h), -1)
+    char_name_idx   = next((i for i, h in enumerate(lower_headers) if 'character name' in h), -1)
+
+    errors = []
+    for i, row in enumerate(rows):
+        # Build a readable doc title
+        source_raw = (
+            row[source_file_idx]
+            if source_file_idx != -1 and source_file_idx < len(row)
+            else f"Row {i + 2}"
+        )
+        source = source_raw.rsplit('.', 1)[0]  # strip extension
+        char = (
+            row[char_name_idx]
+            if char_name_idx != -1 and char_name_idx < len(row)
+            else ""
+        )
+        doc_title = f"{source} -- {char}".strip(" -- ") if char else source
+        if not doc_title:
+            doc_title = f"Research Form Row {i + 2}"
+
+        print(f"[{i+1}/{len(rows)}] Creating: '{doc_title}'")
         try:
-            # We lowercase the headers for easier matching, in case of capitalization differences
-            lower_headers = [str(h).lower().strip() for h in headers]
-            
-            # Find the indices (fallback to -1 if not found to avoid crashing, but warn)
-            action_idx = lower_headers.index('action') if 'action' in lower_headers else -1
-            char_name_idx = lower_headers.index('charactername') if 'charactername' in lower_headers else -1
-            ticket_num_idx = lower_headers.index('ticketnum') if 'ticketnum' in lower_headers else -1
-            
-            if action_idx == -1 or char_name_idx == -1:
-                print("Warning: Could not find 'action' or 'characterName' columns exactly.")
-                print(f"Available headers: {headers}")
-                print("Will fallback to using available columns for naming...")
-        except ValueError:
-            pass
+            doc_id = create_doc(docs_service, drive_service, doc_title, DEST_FOLDER_ID)
+            populate_doc(docs_service, doc_id, doc_title, headers, row)
+            print(f"  ✓  https://docs.google.com/document/d/{doc_id}")
+        except HttpError as e:
+            print(f"  ✗  HTTP error: {e}")
+            errors.append(doc_title)
+        except Exception as e:
+            print(f"  ✗  Error: {e}")
+            errors.append(doc_title)
 
-        print(f"Found {len(rows)} rows to process.")
-        
-        for i, row in enumerate(rows):
-            # 1. Determine Title
-            action_val = row[action_idx] if action_idx != -1 and action_idx < len(row) else f"Row{i+1}"
-            char_val = row[char_name_idx] if char_name_idx != -1 and char_name_idx < len(row) else "Unknown"
-            ticket_val = row[ticket_num_idx] if ticket_num_idx != -1 and ticket_num_idx < len(row) else ""
-            ticket_val = f"ticket# {ticket_val}"
-            
-            doc_title_parts = [p for p in [action_val, char_val, ticket_val] if p]
-            doc_title = " -- ".join(doc_title_parts).strip()
-            
-            if not doc_title:
-                doc_title = f"Document Row {i+2}"
-                
-            print(f"[{i+1}/{len(rows)}] Creating document: '{doc_title}'...")
-            
-            # 2. Create Document, move it, and insert the formatted table
-            doc_id = create_doc_and_move(docs_service, drive_service, doc_title, DESTINATION_FOLDER_ID)
-            insert_table_into_doc(docs_service, doc_id, doc_title, headers, row)
-            
-        print("Success! All documents have been created.")
+    print(f"\n{'='*60}")
+    print(f"Done!  Created {len(rows) - len(errors)}/{len(rows)} docs.")
+    if errors:
+        print(f"Failed ({len(errors)}): {', '.join(errors)}")
+    print(f"Destination folder: https://drive.google.com/drive/folders/{DEST_FOLDER_ID}")
+    print(f"{'='*60}")
 
-    except Exception as e:
-        print(f"An error occurred: {e}")
 
 if __name__ == '__main__':
     main()

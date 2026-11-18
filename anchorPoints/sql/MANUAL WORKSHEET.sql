@@ -207,3 +207,9 @@ Ari Fitzer					--on list
 update x
 	set pointChange=0, spendReason='', notes='2026.11.02-- got the lore for free from Dany in July 26'
 	from anchorChangeLog x where spendReason like '%hydro%' and eventName like 'event 92%'
+
+select top 100 * from rawCPData where playerName like '%calise%'
+
+insert into anchorChangeLog (playerName,email,timestamp,eventType,eventName,timeSlot,pointChange,sourcefile,characterId) 
+	select playerName,email,getdate() timestamp,'C' eventType,'Event 92 July 2026' eventName,'special ghost' timeSlot,1 pointChange,'manual 20261109' sourcefile,characterId
+		from rawCPData where characterId in('7V6ME')

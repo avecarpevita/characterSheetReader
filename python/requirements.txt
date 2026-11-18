@@ -3,5 +3,5 @@ google-auth-httplib2
 google-auth-oauthlib
 pandas
 python-dotenv
-google-generativeai
+google-genai
 Pillow

@@ -2,148 +2,266 @@ import os
 import io
 import json
 import pandas as pd
+from pathlib import Path
 from dotenv import load_dotenv
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
-import google.generativeai as genai
+from google import genai
 import PIL.Image
 
-# Load environment variables
-load_dotenv()
+# ---------------------------------------------------------------------------
+# Paths — always resolved relative to this script's location so the script
+# works correctly regardless of which directory it is launched from.
+# ---------------------------------------------------------------------------
+SCRIPT_DIR = Path(__file__).parent
+ROOT_DIR   = SCRIPT_DIR.parent
+
+ENV_PATH       = ROOT_DIR / '.env'
+CREDS_PATH     = ROOT_DIR / 'credentials.json'
+TOKEN_PATH     = ROOT_DIR / 'token_rw.json'
+OUTPUT_CSV     = SCRIPT_DIR / 'transcribed_forms.csv'
+SHEET_ID_FILE  = SCRIPT_DIR / 'transcribed_sheet_id.txt'
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+load_dotenv(dotenv_path=ENV_PATH)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 if not GEMINI_API_KEY:
-    print("WARNING: GEMINI_API_KEY not found in .env file. Please add it.")
+    print("ERROR: GEMINI_API_KEY not found in .env file. Please add it.")
     exit(1)
 
-genai.configure(api_key=GEMINI_API_KEY)
+# New google-genai SDK client
+gemini_client = genai.Client(api_key=GEMINI_API_KEY)
 
-# Use the same scopes to remain compatible with existing token.json
 SCOPES = [
-    'https://www.googleapis.com/auth/spreadsheets.readonly',
+    'https://www.googleapis.com/auth/spreadsheets',
     'https://www.googleapis.com/auth/documents',
     'https://www.googleapis.com/auth/drive'
 ]
 
-FOLDER_ID = '1WPv1c1IcPQt48N1Y44Qy9UevOa9cizaa'
-OUTPUT_CSV = 'transcribed_forms.csv'
+SOURCE_FOLDER_ID = '1yICyFUm5G4p4ppbBejMppi4Sh2RVDQKk'
+DEST_FOLDER_ID   = '1zYS5g6dnmd_ZRN0rOWjfyS34wdUuNF8b'
+SHEET_NAME       = 'Research Form Transcriptions'
 
-def get_drive_service():
-    """Authenticates and returns the Drive service using User Credentials."""
+FIELDS = [
+    "Lead Researcher Player Name",
+    "Character Name",
+    "Assistants (Characters)",
+    "Library or Research Object Used",
+    "Lores Applied to this topic",
+    "Research Question, Notes and Additional Information Here"
+]
+
+
+# ---------------------------------------------------------------------------
+# Google Auth
+# ---------------------------------------------------------------------------
+def get_services():
+    """Authenticates and returns (drive_service, sheets_service)."""
     creds = None
-    if os.path.exists('token.json'):
-        creds = Credentials.from_authorized_user_file('token.json', SCOPES)
+    if TOKEN_PATH.exists():
+        creds = Credentials.from_authorized_user_file(str(TOKEN_PATH), SCOPES)
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())
         else:
-            if not os.path.exists('credentials.json'):
-                raise FileNotFoundError("Missing credentials.json.")
-            flow = InstalledAppFlow.from_client_secrets_file('credentials.json', SCOPES)
+            if not CREDS_PATH.exists():
+                raise FileNotFoundError(
+                    f"Missing credentials.json — expected at: {CREDS_PATH}"
+                )
+            flow = InstalledAppFlow.from_client_secrets_file(str(CREDS_PATH), SCOPES)
             creds = flow.run_local_server(port=0)
-        with open('token.json', 'w') as token:
+        with open(TOKEN_PATH, 'w') as token:
             token.write(creds.to_json())
-    return build('drive', 'v3', credentials=creds)
 
+    drive_service  = build('drive',  'v3', credentials=creds)
+    sheets_service = build('sheets', 'v4', credentials=creds)
+    return drive_service, sheets_service
+
+
+# ---------------------------------------------------------------------------
+# Drive helpers
+# ---------------------------------------------------------------------------
 def download_file(drive_service, file_id, file_name):
-    """Downloads a file from Google Drive."""
+    """Downloads a Drive file to a local temp path and returns that Path."""
     request = drive_service.files().get_media(fileId=file_id)
     fh = io.BytesIO()
     downloader = MediaIoBaseDownload(fh, request)
     done = False
-    while done is False:
-        status, done = downloader.next_chunk()
+    while not done:
+        _, done = downloader.next_chunk()
     fh.seek(0)
-    # Save locally to open with PIL later
-    with open(file_name, 'wb') as f:
-        f.write(fh.read())
-    return file_name
+    local_path = SCRIPT_DIR / file_name
+    local_path.write_bytes(fh.read())
+    return local_path
 
-def transcribe_image_with_gemini(image_path):
-    """Uses Gemini API to extract specific fields from the form image."""
-    model = genai.GenerativeModel('gemini-1.5-pro')
-    
-    prompt = """
-    Analyze this handwritten form and extract the requested fields. 
-    Return the response as a valid JSON object. Do not include markdown formatting like ```json in the output, just the raw JSON object.
-    If a field is empty or unreadable, set its value to an empty string "".
-    
-    The required JSON keys are:
-    - "Lead Researcher Player Name"
-    - "Character Name"
-    - "Assistants (Characters)"
-    - "Library or Research Object Used"
-    - "Lores Applied to this topic"
-    - "Research Question, Notes and Additional Information Here"
+
+# ---------------------------------------------------------------------------
+# Gemini transcription (new google-genai SDK)
+# ---------------------------------------------------------------------------
+def transcribe_image(image_path: Path) -> dict:
     """
-    
-    img = PIL.Image.open(image_path)
-    response = model.generate_content([prompt, img])
-    
-    # Try to parse the response as JSON
-    try:
-        text = response.text.strip()
-        if text.startswith("```json"):
-            text = text[7:]
-        if text.endswith("```"):
-            text = text[:-3]
-        text = text.strip()
-        data = json.loads(text)
-        return data
-    except Exception as e:
-        print(f"Error parsing Gemini response for {image_path}: {e}")
-        print("Raw response:", response.text)
-        return None
+    Passes the image to Gemini and extracts the form fields as a dict.
+    Raises an exception if parsing fails so the caller can skip the file.
+    """
+    prompt = (
+        "Analyze this handwritten form image and extract the following fields.\n"
+        "Return ONLY a valid JSON object — no markdown, no code fences.\n"
+        "If a field is empty or unreadable use an empty string \"\".\n\n"
+        f"Required JSON keys:\n{json.dumps(FIELDS, indent=2)}"
+    )
 
+    img = PIL.Image.open(image_path)
+    response = gemini_client.models.generate_content(
+        model='gemini-3.8-flash',
+        contents=[prompt, img]
+    )
+
+    text = response.text.strip()
+
+    # Strip any accidental markdown code fences
+    if text.startswith("```"):
+        lines = text.splitlines()
+        # Remove opening fence line and closing fence line
+        inner = [l for l in lines if not l.startswith("```")]
+        text = "\n".join(inner).strip()
+
+    return json.loads(text)
+
+
+# ---------------------------------------------------------------------------
+# Google Sheets helpers
+# ---------------------------------------------------------------------------
+def find_or_create_sheet(sheets_service, drive_service) -> str:
+    """
+    Finds the output spreadsheet in DEST_FOLDER_ID by name, or creates it.
+    Returns the spreadsheet ID.
+    """
+    query = (
+        f"'{DEST_FOLDER_ID}' in parents"
+        f" and mimeType='application/vnd.google-apps.spreadsheet'"
+        f" and name='{SHEET_NAME}'"
+        f" and trashed=false"
+    )
+    results = drive_service.files().list(
+        q=query, fields="files(id, name)"
+    ).execute()
+    files = results.get('files', [])
+
+    if files:
+        sheet_id = files[0]['id']
+        print(f"  Found existing sheet '{SHEET_NAME}' (ID: {sheet_id})")
+        return sheet_id
+
+    # Create a new spreadsheet in the destination folder
+    metadata = {
+        'name': SHEET_NAME,
+        'mimeType': 'application/vnd.google-apps.spreadsheet',
+        'parents': [DEST_FOLDER_ID]
+    }
+    file = drive_service.files().create(body=metadata, fields='id').execute()
+    sheet_id = file.get('id')
+    print(f"  Created new sheet '{SHEET_NAME}' (ID: {sheet_id})")
+    return sheet_id
+
+
+def write_to_sheet(sheets_service, sheet_id: str, data_rows: list):
+    """Clears the sheet and writes headers + all data rows."""
+    headers = ['Source File'] + FIELDS
+    values = [headers] + [
+        [row.get('Source File', '')] + [row.get(f, '') for f in FIELDS]
+        for row in data_rows
+    ]
+
+    # Clear first, then write
+    sheets_service.spreadsheets().values().clear(
+        spreadsheetId=sheet_id, range='Sheet1'
+    ).execute()
+    sheets_service.spreadsheets().values().update(
+        spreadsheetId=sheet_id,
+        range='Sheet1!A1',
+        valueInputOption='RAW',
+        body={'values': values}
+    ).execute()
+    print(f"  Wrote {len(data_rows)} data rows (+1 header) to the sheet.")
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
 def main():
-    print("Authenticating with Google Drive...")
-    drive_service = get_drive_service()
-    
-    print(f"Searching for .jpg files in folder ID: {FOLDER_ID}...")
-    query = f"'{FOLDER_ID}' in parents and mimeType='image/jpeg' and trashed=false"
-    results = drive_service.files().list(q=query, fields="files(id, name)").execute()
+    print("Authenticating with Google...")
+    drive_service, sheets_service = get_services()
+
+    print(f"\nSearching for .jpg files in source folder: {SOURCE_FOLDER_ID} ...")
+    query = (
+        f"'{SOURCE_FOLDER_ID}' in parents"
+        " and mimeType='image/jpeg'"
+        " and trashed=false"
+    )
+    results = drive_service.files().list(
+        q=query, fields="files(id, name)", orderBy="name"
+    ).execute()
     items = results.get('files', [])
-    
+
     if not items:
-        print('No .jpg files found in the folder.')
+        print("No .jpg files found in the source folder.")
         return
-        
-    print(f"Found {len(items)} files. Starting transcription...")
-    
+
+    print(f"Found {len(items)} file(s). Starting transcription...\n")
     extracted_data = []
-    
+    errors = []
+
     for i, item in enumerate(items):
-        file_id = item['id']
+        file_id   = item['id']
         file_name = item['name']
-        print(f"[{i+1}/{len(items)}] Processing {file_name}...")
-        
-        # Download temporarily
-        local_path = download_file(drive_service, file_id, file_name)
-        
-        # Transcribe
-        data = transcribe_image_with_gemini(local_path)
-        if data:
+        print(f"[{i+1}/{len(items)}] {file_name}")
+        local_path = None
+        try:
+            local_path = download_file(drive_service, file_id, file_name)
+            data = transcribe_image(local_path)
             data['Source File'] = file_name
             extracted_data.append(data)
-            
-        # Clean up temporary file
-        if os.path.exists(local_path):
-            os.remove(local_path)
-            
-    if extracted_data:
-        df = pd.DataFrame(extracted_data)
-        
-        # Reorder columns to put Source File first
-        cols = ['Source File'] + [c for c in df.columns if c != 'Source File']
-        df = df[cols]
-        
-        df.to_csv(OUTPUT_CSV, index=False)
-        print(f"Successfully transcribed {len(extracted_data)} forms to {OUTPUT_CSV}")
-    else:
-        print("No data was successfully extracted.")
+            print(f"  ✓ Extracted fields OK")
+        except Exception as e:
+            print(f"  ✗ Error: {e}")
+            errors.append(file_name)
+        finally:
+            if local_path and local_path.exists():
+                local_path.unlink()
+
+    if not extracted_data:
+        print("\nNo data was successfully extracted.")
+        return
+
+    # --- CSV backup ---
+    df = pd.DataFrame(extracted_data)
+    ordered_cols = ['Source File'] + [c for c in FIELDS if c in df.columns]
+    df = df[[c for c in ordered_cols if c in df.columns]]
+    df.to_csv(OUTPUT_CSV, index=False)
+    print(f"\nCSV backup saved: {OUTPUT_CSV}")
+
+    # --- Google Sheet ---
+    print("\nWriting results to Google Sheet...")
+    sheet_id = find_or_create_sheet(sheets_service, drive_service)
+    write_to_sheet(sheets_service, sheet_id, extracted_data)
+
+    # Save sheet ID so sheet_to_docs.py can pick it up automatically
+    SHEET_ID_FILE.write_text(sheet_id)
+    print(f"Sheet ID saved to: {SHEET_ID_FILE}")
+
+    print(f"\n{'='*60}")
+    print(f"Done!  Transcribed {len(extracted_data)}/{len(items)} forms.")
+    if errors:
+        print(f"Skipped ({len(errors)} errors): {', '.join(errors)}")
+    print(f"Google Sheet: https://docs.google.com/spreadsheets/d/{sheet_id}")
+    print(f"{'='*60}")
+
 
 if __name__ == '__main__':
     main()
