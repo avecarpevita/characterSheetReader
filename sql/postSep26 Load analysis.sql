@@ -216,3 +216,75 @@ select cpGrouping,count(*) [# active main characters]
 
 
 select * from #deduped order by spentCp desc
+
+
+--lores
+
+
+--[1] determine the r. lores I'm looking for
+drop table if exists #rLores
+create table #rLores (lore varchar(255) not null primary key clustered
+	,cleanLore varchar(255) null
+	)
+insert into #rLores 
+select distinct rawSkill,dbo.cleanRawLore(rawSkill) from rawSkills
+	where rawSkill like  '%lore%aeth%'
+		or rawSkill like '%lore%hydro%'
+		or rawSkill like '%lore%litho%'
+		or rawSkill like '%lore%lucen%'
+		or rawSkill like '%lore%pyro%'
+		or rawSkill like '%lore%teneb%'
+		or rawSkill like '%lore%moun%'
+		or rawSkill like '%lore%sky%'
+		or rawSkill like '%lore%six d%'
+		or rawSkill like '%lore%swanw%'
+		or rawSkill like '%lore%assass%'
+		or rawSkill like '%lore%suffer%'
+		or rawSkill like '%lore%blood so%'
+		or rawSkill like '%lore%catacom%' 
+		or rawSkill like '%lore%magic%the%' 
+		or rawSkill like '%lore%ruins of p%' 
+		or rawSkill like '%lore%souls%' 
+		or rawSkill like '%lore%thinni%' 
+		or rawSkill like '%lore%treatis%' 
+		or rawSkill like '%lore%world%tree%faith%' 
+
+
+--select * from #rLores order by 1--inspected, they are all there, but what a mess
+update #rlores set cleanLore=replace(cleanLore,'R Lore','R. Lore')
+update #rlores set cleanLore=replace(cleanLore,'R.Lore','R. Lore')
+update #rlores set cleanLore=replace(cleanLore,'Lore','R. Lore') where cleanLore like 'Lore:%'
+select distinct cleanLore from #rLores--19 is correct
+
+drop table if exists #l
+select s.*,dbo.cleanRawLore(rawSkill) cleanLore into #l from rawSkills s join #deduped d on s.characterId=d.characterId where rawskill like '%lore%'
+
+select cleanLore,count(*) from #l l 
+	where cleanLore not like '%native%' and cleanLore like 'r. lore%' 
+	and cleanLore not in (select null from #rLores r where r.cleanLore=l.cleanLore)
+	group by cleanLore order by 2 desc
+
+R. Lore: Guerilla Warfare	68
+R. Lore: Nightmare	21
+R. Lore: Eden	19
+R. Lore: Blood Science	15
+
+
+select characterId,sum(pointchange)	from anchorChangeLog group by characterId
+
+
+select * from #deduped where playername like 'A%'--Aurum Pallitto
+
+select top 100 * from rawSkills where rawSkill like '%golden%'
+
+
+#l where cleanLore like '%moth%'
+#l where cleanLore like '%smuggling%'
+#l where cleanLore like '%portal%'
+
+sel
+
+select * from #deduped d join #l l on d.characterId=l.characterId where cleanLore like '%smugg%' order by spentCP desc
+
+select * from #deduped d join #l l on d.characterId=l.characterId where cleanLore like '%thed%' order by spentCP desc
+

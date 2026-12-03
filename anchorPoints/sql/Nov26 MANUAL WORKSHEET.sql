@@ -58,6 +58,11 @@ insert into anchorChangeLog (playerName,email,timestamp,eventType,eventName,time
 ,'7WRPA','7BMW5','7AMWM','8M9NJ','7Y45Y'
 ,'8a4GK','7JXRV','8A6NQ','7VMXN')
 
+select * from anchorChangeLog where characterId in ('8XDKW','8AMVM','8GPYE','8PXWD','7XZXK'
+,'8AQKD','8RYYE','8E4AM','8JX5D','7PJ6J'
+,'7WRPA','7BMW5','7AMWM','8M9NJ','7Y45Y'
+,'8a4GK','7JXRV','8A6NQ','7VMXN') order by characterId
+
 --substract for the anchor point mod
 select top 100 * from anchorChangeLog where playerName like '%deal%'--7V6XB
 
@@ -86,3 +91,95 @@ insert into anchorChangeLog (playerName,email,timestamp,eventType,eventName,time
 
 
 exec buildAnchorPointSheet
+
+
+select top 100 * from anchorChangelog where characterId = '8Z4PR'
+select top 100 * from rawCpData where characterId = '8Z4PR'
+
+insert into anchorChangeLog (playerName,email,timestamp,eventType,eventName,timeSlot,spendReason,pointchange,notes,sourcefile,characterId)
+	select playerName,email,getdate(),'C'
+		,'Event 94 November 2026'
+		,'extra Friday'
+		,null
+		,1
+		,'2026.11.23 -- manual entry'
+		,'manuall20261123'
+		,characterId
+		from rawCPData where characterId in ('8Z4PR')
+
+select top 100 * from rawCpData where playerName like '%wells%'--8K4QA
+insert into anchorChangeLog (playerName,email,timestamp,eventType,eventName,timeSlot,spendReason,pointchange,notes,sourcefile,characterId)
+	select playerName,email,getdate(),'C'
+		,'Event 94 November 2026'
+		,'special catchup'
+		,null
+		,8
+		,'		MMTS anchor -1
+fae ball -1 
+dream carnival- 1
+mwgrios anchor -1
+leshianchor -1
+snake queen/deroan dual anchor -1
+ranes/ire’enil anchors- 2'
+		,'manuall20261123'
+		,characterId
+		from rawCPData where characterId in ('8K4QA')
+
+		--delete anchorChangeLog where id=3056
+select top 100 * from anchorChangeLog where characterId='8K4QA'
+
+anchorChangeLog order by 1--December
+
+dec25-ttocs-2
+jan26-myre-1
+jan26-vein-2
+feb26-6drag-1
+apr26-hex-3
+jul26-hex-3
+sep26-hex-3
+nov26-ap-1
+nov26-ranes&irenil-2
+nov26-anesen-2
+
+delete anchorChangeLog where id=3058
+
+insert into anchorChangeLog (playerName,email,timestamp,eventType,eventName,timeSlot,spendReason,pointchange,notes,sourcefile,characterId)
+	select playerName,email,getdate(),'C'
+		,'Event 94 November 2026'
+		,'special catchup'
+		,null
+		,12
+		,'dec25-ttocs-2
+jan26-myre-1
+jan26-vein-2
+feb26-6drag-1
+apr26-hex-3
+jul26-hex-1
+sep26-hex-1
+nov26-ap-1
+'
+		,'manuall20261124'
+		,characterId
+		from rawCPData where characterId in ('8594Y')
+
+
+select top 100 * from anchorChangelog where playerName like '%ramon%'
+
+select top 100 * from anchorChangelog where playerName like '%adri%'--74DDY
+
+delete anchorChangelog where id=3150
+insert into anchorChangeLog (playerName,email,timestamp,eventType,eventName,timeSlot,spendReason,pointchange,notes,sourcefile,characterId)
+	select playerName,email,getdate(),'C'
+		,'Event 94 November 2026'
+		,'manual'
+		,null
+		,2
+		,'nov26-ap-2'
+		,'manuall20261130'
+		,characterId
+		from rawCPData where characterId in ('74DDY')
+
+		
+
+
+

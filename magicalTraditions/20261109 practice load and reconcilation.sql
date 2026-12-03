@@ -248,3 +248,79 @@ characterId realName                            characterName                   
 8QYG9       Melissa Melendez                    Major Zelmira Caranthand Velyrone N mthomas21522@gmail.com
 8DMRY       Jennifer Klasing                    Margot Hawthorne                    jenklasing@gmail.com
 7E9GR       Josh Sandoval                       Mirage of the Black Sands           jsandoval799@gmail.com
+
+
+
+--getting the numbers for tenebrimancy, aethermancy, lithoturgy, lucenturgy
+
+drop table if exists #check
+select n.characterId
+	,convert(char(35),n.realName) realName
+	,convert(char(35),n.characterName) characterName
+	,string_agg(case when rawSkill like '%lore%tene%'  then rawSkill 
+		when rawSkill like '%divin%' and rawskill not like '%lore%' then rawSkill
+		when rawSkill like '%necro%' and rawskill not like '%lore%' then rawSkill
+		end,' | ') skills
+	,min(n.practiceCount) practiceCount
+	into #check
+	from #newMaster n 
+	join rawSkills r on r.characterId=n.characterId
+	where n.practiceCount>=3 and n.tradition like '%tene%' 
+	group by n.characterId,n.realName,n.characterName
+	order by 3
+	--total of 4 for teneb -- order 6 more rings
+
+drop table if exists #check
+select n.characterId
+	,convert(char(35),n.realName) realName
+	,convert(char(35),n.characterName) characterName
+	,string_agg(case when rawSkill like '%lore%aeth%'  then rawSkill 
+		when rawSkill like '%sorc%' and rawskill not like '%lore%' then rawSkill
+		when rawSkill like '%ward%' and rawskill not like '%lore%' then rawSkill
+		end,' | ') skills
+	,min(n.practiceCount) practiceCount
+	into #check
+	from #newMaster n 
+	join rawSkills r on r.characterId=n.characterId
+	where n.practiceCount>=3 and n.tradition like '%aeth%' 
+	group by n.characterId,n.realName,n.characterName
+	order by 3
+	--5--order 6 more yellow rings
+
+drop table if exists #check
+select n.characterId
+	,convert(char(35),n.realName) realName
+	,convert(char(35),n.characterName) characterName
+	,string_agg(case when rawSkill like '%lore%lith%'  then rawSkill 
+		when rawSkill like '%sorc%' and rawskill not like '%lore%' then rawSkill
+		when rawSkill like '%ward%' and rawskill not like '%lore%' then rawSkill
+		when rawSkill like '%chan%' and rawskill not like '%lore%' then rawSkill
+		when rawSkill like '%alch%' and rawskill not like '%lore%' then rawSkill
+		end,' | ') skills
+	,min(n.practiceCount) practiceCount
+	into #check
+	from #newMaster n 
+	join rawSkills r on r.characterId=n.characterId
+	where n.practiceCount>=3 and n.tradition like '%lith%' 
+	group by n.characterId,n.realName,n.characterName
+	order by 3
+	--2 for lith -- order 4 green rings
+
+
+drop table if exists #check
+select n.characterId
+	,convert(char(35),n.realName) realName
+	,convert(char(35),n.characterName) characterName
+	,string_agg(case when rawSkill like '%lore%luce%'  then rawSkill 
+		when rawSkill like '%divi%' and rawskill not like '%lore%' then rawSkill
+		when rawSkill like '%chan%' and rawskill not like '%lore%' then rawSkill
+		when rawSkill like '%alch%' and rawskill not like '%lore%' then rawSkill
+		end,' | ') skills
+	,min(n.practiceCount) practiceCount
+	into #check
+	from #newMaster n 
+	join rawSkills r on r.characterId=n.characterId
+	where n.practiceCount>=3 and n.tradition like '%luce%' 
+	group by n.characterId,n.realName,n.characterName
+	order by 3
+	--5 for lucen -- order 7 white rings

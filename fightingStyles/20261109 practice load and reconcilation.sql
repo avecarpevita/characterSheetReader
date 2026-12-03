@@ -179,7 +179,7 @@ update n
 		,n.characterName=r.characterName
 		,n.playerName=r.playerName
 	from #newPracticesExploded n
-		left join rawCPData r on r.characterId=n.characterId
+		 join rawCPData r on r.characterId=n.characterId
 		--rawCPData where characterId='8MG4R'
 update n
 	set n.characterId=upper(n.characterId)
@@ -187,7 +187,7 @@ update n
 		,n.characterName=r.characterName
 		,n.playerName=r.playerName
 	from #newPracticesExploded n
-		left join postJul26.rawCPData r on r.characterId=n.characterId
+		 join postJul26.rawCPData r on r.characterId=n.characterId
 		where n.playerName is null
 
 update n
@@ -205,7 +205,7 @@ update n
 		,n.characterName=r.characterName
 		,n.playerName=r.playerName
 	from #newPracticesExploded n
-		left join postApr26.rawCPData r on r.characterId=n.characterId
+		 join postApr26.rawCPData r on r.characterId=n.characterId
 		where n.playerName is null
 
 update n
@@ -214,7 +214,7 @@ update n
 		,n.characterName=r.characterName
 		,n.playerName=r.playerName
 	from #newPracticesExploded n
-		left join postFeb26.rawCPData r on r.characterId=n.characterId
+		 join postFeb26.rawCPData r on r.characterId=n.characterId
 		where n.playerName is null
 
 --these are whitelisted for now
@@ -667,3 +667,29 @@ Apprentice    13
 Journeyman    3
 
 --don't need to print much at all
+
+select * from #newMaster where practiceCount>=3 and style like '%suff%' order by practiceCount desc
+
+*/
+
+drop table if exists #check
+select n.characterId
+	,convert(char(35),n.realName) realName
+	,convert(char(35),n.characterName) characterName
+	,string_agg(case when rawSkill like '%mountain%'  or rawskill like '%mtn%' then rawSkill 
+		
+		end,' | ') skills
+	,min(n.practiceCount) practiceCount
+	into #check
+	from #newMaster n 
+	join rawSkills r on r.characterId=n.characterId
+	where n.practiceCount>=3 and n.style like '%mountain%' 
+	group by n.characterId,n.realName,n.characterName
+	order by 3--45
+
+select * from #check order by practiceCount desc
+--12 are probably at 9 practices
+
+select count(*) from #check where practiceCount>=8--12
+select count(*) from #check where practiceCount between 5 and 7--21
+select count(*) from #check where practiceCount between 2 and 4 and skills is not null--6
