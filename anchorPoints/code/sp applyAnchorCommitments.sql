@@ -33,7 +33,7 @@ select * from anchorChangeLog where eventName='Event 93 September 2026'
 begin
 set nocount on
 
---declare @file varchar(255)='c:\characterSheetReader\anchorpoints\data\dec26.tsv'
+--declare @file varchar(255)='c:\characterSheetReader\anchorpoints\data\jan27.tsv'
 declare @sql varchar(max)
 drop table if exists #signupsRaw
 create table #signupsRaw (

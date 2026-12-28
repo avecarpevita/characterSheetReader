@@ -117,6 +117,17 @@ set @retVal=case
 	when @eventName like '%event 93%' then 'Event 93 September 2026' 
 	when @eventName like '%event 94%' then 'Event 94 November 2026' 
 	when @eventName like '%event 95%' then 'Event 95 December 2026' 
+
+	when @eventName like '%event 96%'  then 'Event 96 January 2027' 
+	when @eventName like '%event 97%'  then 'Event 97 February 2027' 
+	when @eventName like '%event 98%'  then 'Event 98 April 2027' 
+	when @eventName like '%event 99%'  then 'Event 99 May 2027' 
+	when @eventName like '%event 100%' then 'Event 100 June 2027' 
+	when @eventName like '%event 101%' then 'Event 101 September 2027' 
+	when @eventName like '%event 102%' then 'Event 102 November 2027' 
+	when @eventName like '%event 103%' then 'Event 103 December 2027' 
+
+
 	when month(try_cast(@eventDate as date))=2     and year(try_cast(@eventDate as date))=2011     then 'Event 1 February 2011' 
 	when month(try_cast(@eventDate as date))=5     and year(try_cast(@eventDate as date))=2011     then 'Event 2 May 2011' 
 	when month(try_cast(@eventDate as date))=7     and year(try_cast(@eventDate as date))=2011     then 'Event 3 July 2011' 
@@ -222,6 +233,16 @@ set @retVal=case
 	when try_cast(@eventDate as date) between '2026.09.01' and '2026.09.30' then 'Event 93 September 2026'
 	when try_cast(@eventDate as date) between '2026.11.01' and '2026.11.30' then 'Event 94 November 2026'
 	when try_cast(@eventDate as date) between '2026.12.01' and '2026.12.31' then 'Event 95 December 2026'
+
+	when try_cast(@eventDate as date) between '2027.01.01' and '2027.12.31' then 'Event 96 January 2027' 
+	when try_cast(@eventDate as date) between '2027.02.01' and '2027.02.28' then 'Event 97 February 2027' 
+	when try_cast(@eventDate as date) between '2027.04.01' and '2027.04.30' then 'Event 98 April 2027' 
+	when try_cast(@eventDate as date) between '2027.05.01' and '2027.05.31' then 'Event 99 May 2027' 
+	when try_cast(@eventDate as date) between '2027.06.01' and '2027.06.30' then 'Event 100 June 2027' 
+	when try_cast(@eventDate as date) between '2027.09.01' and '2027.09.30' then 'Event 101 September 2027' 
+	when try_cast(@eventDate as date) between '2027.11.01' and '2027.11.30' then 'Event 102 November 2027' 
+	when try_cast(@eventDate as date) between '2027.12.01' and '2027.12.31' then 'Event 103 December 2027' 
+
 		else null end
 
 

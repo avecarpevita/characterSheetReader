@@ -18,6 +18,7 @@ import pandas as pd
 from pathlib import Path
 from dotenv import load_dotenv
 from google.auth.transport.requests import Request
+from google.auth.exceptions import RefreshError
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
@@ -42,8 +43,8 @@ OUTPUT_CSV     = SCRIPT_DIR / 'transcribed_forms.csv'
 # ============================================================
 # CONFIGURATION  — edit these if folder IDs ever change
 # ============================================================
-SOURCE_FOLDER_ID = '1YTVeB73fhGij3Tpbozot7Cyd7P0IWhF9'   # JPG source
-DEST_FOLDER_ID   = '1zYS5g6dnmd_ZRN0rOWjfyS34wdUuNF8b'   # Docs + Sheet destination
+SOURCE_FOLDER_ID = '1tAfpYCQXYF8ucE8pie0pgxErqV2jG_yY'   # JPG source
+DEST_FOLDER_ID   = '1BQEFozPe0Fw560mqRcyxm7jvfQV-0XW_'   # Docs + Sheet destination
 SHEET_NAME       = 'Research Form Transcriptions'
 GEMINI_MODEL     = 'gemini-3.8-flash'
 
@@ -115,9 +116,13 @@ def get_services():
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             print("  Token expired — refreshing automatically ...")
-            creds.refresh(Request())
-            print("  Token refreshed OK.")
-        else:
+            try:
+                creds.refresh(Request())
+                print("  Token refreshed OK.")
+            except RefreshError as e:
+                print(f"  Refresh failed ({e}) — token revoked/expired; re-authorizing ...")
+                creds = None
+        if not creds or not creds.valid:
             print("  No valid token found — opening browser for authorization ...")
             if not CREDS_PATH.exists():
                 raise FileNotFoundError(
