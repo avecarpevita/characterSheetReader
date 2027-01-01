@@ -109,6 +109,9 @@ if @show=1 select * from #events
 
 --merge into tbls rawEvents and rawCPData
 
+delete rawCPData where characterId=@characterId
+delete rawEvents where characterId=@characterId
+
 insert into rawCpData (characterName,playerName,spentCp,corruption
 	,characterId,email,culture,religion,bloodline,hp,mana,[ip])
 	select @characterName,@playerName,@spentCP,isnull(@corruption,0)

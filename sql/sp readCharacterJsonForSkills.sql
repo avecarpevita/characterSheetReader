@@ -69,6 +69,8 @@ if nullif(@characterId,'') is null
 
 	--rawSkills where rawSkill like 'Disarm%'
 
+delete rawSkills where characterId=@characterId
+
 insert into rawSkills (rawSkill,characterName,playerName,rawCpSpent,characterId)
 	select distinct rawSkillName,@characterName,@playerName,max(rawCpCost),isnull(@characterId,'')
 		from #skills l 

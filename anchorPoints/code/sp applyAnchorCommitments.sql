@@ -73,7 +73,7 @@ print @sql; exec(@sql)
 ----declare @triplePointSlots  varchar(255)=null
 --drop table if exists #triplePointSlots
 --select x.value as timeSlot
---	into #triplePointSlots
+--	into #triplePointSlotsc
 --	from STRING_SPLIT(@triplePointSlots, '|') x
 --	where len(x.value)>1
 
